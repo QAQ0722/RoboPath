@@ -15,7 +15,7 @@
 在 `index.html` 搜尋：
 
 ```text
-YOUR_GITHUB_USERNAME
+QAQ0722
 ```
 
 替換成你的 GitHub 使用者名稱。
@@ -41,7 +41,7 @@ YOUR_GITHUB_USERNAME
 網站的「下載最新版本」按鈕會連到：
 
 ```text
-https://github.com/YOUR_GITHUB_USERNAME/RoboPath/releases/latest
+https://github.com/QAQ0722/RoboPath/releases/tag/RoboPath/tag/RoboPath
 ```
 
 ## 上游專案與授權
