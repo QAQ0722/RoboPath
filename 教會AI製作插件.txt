@@ -1,0 +1,2433 @@
+RoboPath Mod Loader 2.0
+AI 插件開發完整規範 / AI PLUGIN DEVELOPMENT SPECIFICATION
+版本：2.0-AI-GUIDE
+適用：RoboPath Full Access Plugin System
+建議檔名：RoboPath_Plugin_AI_Guide.txt
+
+======================================================================
+0. 這份文件是做什麼的
+======================================================================
+
+這份文件是給「AI」看的 RoboPath 插件開發規範。
+
+如果使用者把這份 TXT 丟給 ChatGPT、Claude、Gemini、Copilot 或其他 AI，
+並要求「幫我做一個 RoboPath 插件」，AI 應該以本文件為最高優先的
+RoboPath 插件格式與 API 參考，不要自行猜測舊版插件結構。
+
+本規範針對：
+
+    RoboPath Mod Loader 2.0
+
+目前已經實機測試確認主要 Full Access API 可以運作。
+
+目前完整自我測試結果：
+    PASS：38
+    FAIL：0
+
+已驗證範圍包含：
+    - 插件生命週期
+    - Full Access / DOM
+    - CSS / JavaScript 注入
+    - Node.js
+    - Filesystem
+    - Electron
+    - IPC
+    - EventBus
+    - Service Registry
+    - Hook / Replace / Patch
+    - IDE / Project / State
+    - Blockly
+    - C++ 模式
+    - Robot Planner
+    - 模式切換
+    - Run / Upload 核心可見性
+    - Serial / Device 核心可見性
+    - Cleanup
+
+======================================================================
+1. 最重要：舊版插件格式已淘汰
+======================================================================
+
+【AI 必須遵守】
+
+不要假設 RoboPath 仍使用舊版 Python 插件。
+
+舊版曾經可能使用：
+
+    mod.json
+    main.py
+
+或依賴 Python Plugin Host、舊 API、舊 context、舊 hook 方式。
+
+在 RoboPath Mod Loader 2.0 中：
+
+    ★ 新插件主要入口是 main.js
+    ★ 插件使用 JavaScript / CommonJS exports
+    ★ 插件由 RoboPath Electron Renderer 載入
+    ★ 插件透過 ctx 取得 RoboPath、DOM、Node、Electron、Blockly 等能力
+    ★ Full Access 插件可以直接操作 RoboPath 主程式環境
+
+因此 AI 在建立新插件時：
+
+    禁止：
+        - 預設使用 main.py
+        - 複製舊插件 API
+        - 猜測 Python ctx
+        - 猜測不存在的 loader function
+        - 把瀏覽器 Extension 格式當成 RoboPath 插件
+        - 使用 Chrome extension manifest.json
+        - 使用 userscript / Tampermonkey metadata
+        - 使用 npm package.json 取代 mod.json
+
+    應該：
+        - 建立 mod.json
+        - 建立 main.js
+        - 使用 CommonJS exports.<lifecycle>
+        - 所有 RoboPath 操作優先從 ctx 取得
+
+除非使用者明確要求做「舊插件轉換器」或「Python compatibility layer」，
+否則 AI 不應產生 main.py。
+
+======================================================================
+2. 標準插件資料夾結構
+======================================================================
+
+最小插件：
+
+    MyPlugin/
+    ├─ mod.json
+    └─ main.js
+
+推薦完整插件：
+
+    MyPlugin/
+    ├─ mod.json
+    ├─ main.js
+    ├─ README.txt
+    ├─ assets/
+    │  ├─ icon.png
+    │  ├─ panel.css
+    │  └─ ...
+    ├─ lib/
+    │  └─ ...
+    └─ data/
+       └─ ...
+
+安裝時通常把「插件資料夾內容」打包成 ZIP。
+
+建議 ZIP 內：
+
+    mod.json
+    main.js
+    README.txt
+    assets/...
+
+而不是：
+
+    MyPlugin.zip
+        └─ MyPlugin/
+            └─ MyPlugin/
+                └─ mod.json
+
+AI 應避免產生多餘的雙層或三層資料夾。
+
+======================================================================
+3. mod.json：插件資訊與權限
+======================================================================
+
+標準範例：
+
+{
+  "id": "author.pluginname",
+  "name": "My RoboPath Plugin",
+  "version": "1.0.0",
+  "author": "Your Name",
+  "description": "插件用途說明",
+  "entry": "main.js",
+  "enabled_by_default": false,
+  "permissions": [
+    "full_access",
+    "filesystem",
+    "node",
+    "electron",
+    "dom",
+    "css",
+    "javascript",
+    "blockly",
+    "cpp",
+    "robot_planner",
+    "modes",
+    "events",
+    "services",
+    "hooks",
+    "project",
+    "core"
+  ]
+}
+
+----------------------------------------------------------------------
+3.1 id
+----------------------------------------------------------------------
+
+格式推薦：
+
+    作者或組織.插件名稱
+
+例如：
+
+    robopath.fullaccess.selftest
+    qaq.routehelper
+    fineface.example
+
+規則：
+
+    - 必須穩定
+    - 不要每次版本更新就改 id
+    - 建議只使用英文小寫、數字、點、底線、減號
+    - 不要放空格
+    - 不要使用中文當唯一 ID
+    - 不要與其他插件衝突
+
+----------------------------------------------------------------------
+3.2 name
+----------------------------------------------------------------------
+
+顯示名稱。
+
+例如：
+
+    "RoboPath Full Access Self-Test"
+
+可以中文：
+
+    "路線快速工具"
+
+----------------------------------------------------------------------
+3.3 version
+----------------------------------------------------------------------
+
+建議 Semantic Versioning：
+
+    1.0.0
+    1.1.0
+    2.0.0
+
+不要使用：
+
+    final
+    new
+    newest
+    test123
+
+----------------------------------------------------------------------
+3.4 author
+----------------------------------------------------------------------
+
+作者名稱。
+
+----------------------------------------------------------------------
+3.5 description
+----------------------------------------------------------------------
+
+一句話說明插件做什麼。
+
+----------------------------------------------------------------------
+3.6 entry
+----------------------------------------------------------------------
+
+RoboPath Mod Loader 2.0 的 JavaScript 主入口。
+
+標準：
+
+    "entry": "main.js"
+
+----------------------------------------------------------------------
+3.7 enabled_by_default
+----------------------------------------------------------------------
+
+建議第三方插件：
+
+    false
+
+不要讓剛安裝插件未經使用者確認就自動啟用。
+
+----------------------------------------------------------------------
+3.8 permissions
+----------------------------------------------------------------------
+
+目前 Full Access 測試插件使用並成功驗證的權限名稱：
+
+    full_access
+    filesystem
+    node
+    electron
+    dom
+    css
+    javascript
+    blockly
+    cpp
+    robot_planner
+    modes
+    events
+    services
+    hooks
+    project
+    core
+
+AI 原則：
+
+如果插件確實需要 Full Access，可以完整宣告。
+
+如果插件只需要 UI，就不要假裝一定需要所有權限。
+
+但目前 RoboPath 插件系統允許高權限插件，因此當使用者明確要求
+「系統級插件 / 修改核心 / Hook / Blockly / C++ / Planner」時，
+可以使用 Full Access。
+
+======================================================================
+4. main.js 基本格式
+======================================================================
+
+建議第一行：
+
+'use strict';
+
+標準骨架：
+
+'use strict';
+
+let ctxRef = null;
+
+exports.pre_load = async function(ctx) {
+    ctxRef = ctx;
+    ctx.log('pre_load');
+};
+
+exports.core_load = async function(ctx) {
+    ctxRef = ctx;
+    ctx.log('core_load');
+};
+
+exports.ui_load = async function(ctx) {
+    ctxRef = ctx;
+    ctx.log('ui_load');
+};
+
+exports.app_ready = async function(ctx) {
+    ctxRef = ctx;
+    ctx.log('app_ready');
+
+    // 插件主要功能
+};
+
+exports.shutdown = async function(ctx) {
+    // RoboPath 正常關閉時執行
+};
+
+exports.on_unload = async function(ctx) {
+    // 插件卸載 / 停用時執行
+};
+
+不要寫：
+
+    export default
+    import ...
+    browser.runtime...
+    chrome.runtime...
+    GM_addStyle...
+
+除非你非常確定 RoboPath loader 對 ES Module 做了額外支援。
+
+目前最安全格式：
+
+    CommonJS
+    exports.xxx = function(...)
+
+======================================================================
+5. 插件生命週期
+======================================================================
+
+目前已測試生命週期：
+
+    pre_load
+        ↓
+    core_load
+        ↓
+    ui_load
+        ↓
+    app_ready
+
+關閉 / 卸載：
+
+    shutdown
+    on_unload
+
+----------------------------------------------------------------------
+5.1 pre_load(ctx)
+----------------------------------------------------------------------
+
+用途：
+
+    - 最早期初始化
+    - 建立內部變數
+    - 註冊某些早期 Hook
+    - 不建議在這裡假設全部 UI 已經存在
+
+範例：
+
+exports.pre_load = async function(ctx) {
+    ctx.log('Plugin pre_load');
+};
+
+----------------------------------------------------------------------
+5.2 core_load(ctx)
+----------------------------------------------------------------------
+
+用途：
+
+    - 核心相關初始化
+    - EventBus
+    - Service
+    - Hook core function
+    - 建立非 UI 功能
+
+----------------------------------------------------------------------
+5.3 ui_load(ctx)
+----------------------------------------------------------------------
+
+用途：
+
+    - UI 相關準備
+    - CSS
+    - DOM
+    - 面板初始化
+
+但是如果 UI 元素需要 RoboPath 完整啟動後才存在，
+最好移到 app_ready。
+
+----------------------------------------------------------------------
+5.4 app_ready(ctx)
+----------------------------------------------------------------------
+
+最推薦放主要 UI 與使用者功能的地方。
+
+此時通常：
+
+    - document 已可操作
+    - RoboPath 主 UI 已建立
+    - Blockly / workspace 可取得
+    - IDE / state 可取得
+    - Planner 系統可操作
+    - 可以建立按鈕 / 面板
+
+----------------------------------------------------------------------
+5.5 shutdown(ctx)
+----------------------------------------------------------------------
+
+正常結束 RoboPath 時執行。
+
+適合：
+
+    - 儲存資料
+    - flush cache
+    - 寫最後狀態
+    - 關閉 timer
+    - 結束連線
+
+不要在 shutdown 裡建立新的長時間背景工作。
+
+----------------------------------------------------------------------
+5.6 on_unload(ctx)
+----------------------------------------------------------------------
+
+插件被停用 / 卸載時清理。
+
+適合：
+
+    - 移除 DOM
+    - remove event listener
+    - 解除 Hook
+    - 停 timer
+    - 清理 service
+
+======================================================================
+6. ctx：RoboPath 插件的核心
+======================================================================
+
+AI 不應到處猜 window 上有哪些物件。
+
+優先使用：
+
+    ctx
+
+目前 Full Access 自我測試已經實際確認以下能力。
+
+======================================================================
+7. ctx.window / ctx.full_access / ctx.document
+======================================================================
+
+已驗證：
+
+    ctx.full_access === ctx.window
+
+因此 Full Access 插件可以接觸 RoboPath renderer 的全域 window。
+
+可使用：
+
+    ctx.window
+    ctx.full_access
+    ctx.document
+
+例如：
+
+const div = ctx.document.createElement('div');
+div.textContent = 'Hello RoboPath';
+ctx.document.body.appendChild(div);
+
+----------------------------------------------------------------------
+7.1 DOM 操作
+----------------------------------------------------------------------
+
+插件可以：
+
+    - querySelector
+    - querySelectorAll
+    - createElement
+    - appendChild
+    - remove
+    - addEventListener
+    - 修改 class
+    - 修改 style
+    - 讀取目前 RoboPath UI
+
+但是 AI 必須注意：
+
+    RoboPath UI 的 class / id 可能在未來版本變更。
+
+因此：
+
+    1. 優先使用穩定 API
+    2. DOM selector 找不到時不要直接 crash
+    3. 使用 optional chaining
+    4. 修改前檢查元素是否存在
+
+正確：
+
+const el = ctx.document.querySelector('#some-id');
+if (el) {
+    el.textContent = 'OK';
+}
+
+不推薦：
+
+ctx.document.querySelector('#some-id').remove();
+
+======================================================================
+8. CSS 注入：ctx.inject_css
+======================================================================
+
+已驗證可用。
+
+格式：
+
+    ctx.inject_css(cssText, tagName)
+
+例如：
+
+ctx.inject_css(`
+    #my-plugin-panel {
+        position: fixed;
+        right: 20px;
+        top: 100px;
+        z-index: 999999;
+    }
+`, 'my-plugin');
+
+建議：
+
+    - 所有 selector 加插件前綴
+    - 避免污染全域
+    - 避免寫 * { ... }
+    - 避免無必要 !important
+    - UI id 建議帶 plugin id 縮寫
+
+例如：
+
+    #qaq-routehelper-panel
+    .qaq-routehelper-button
+
+不要用：
+
+    .button
+    .panel
+    div
+    body *
+
+因為可能破壞 RoboPath。
+
+======================================================================
+9. JavaScript 執行
+======================================================================
+
+已驗證：
+
+    ctx.run_js(...)
+    ctx.inject_js(...)
+
+----------------------------------------------------------------------
+9.1 ctx.run_js
+----------------------------------------------------------------------
+
+範例：
+
+ctx.run_js('window.__my_plugin_test = 123');
+
+適合：
+
+    - 簡單執行
+    - 測試
+    - 需要在 RoboPath global context 執行的片段
+
+但是一般插件邏輯應直接寫在 main.js，
+不要把全部程式塞進字串 eval。
+
+----------------------------------------------------------------------
+9.2 ctx.inject_js
+----------------------------------------------------------------------
+
+範例：
+
+ctx.inject_js(`
+    window.__my_plugin_injected = true;
+`);
+
+同樣：
+    能直接 JavaScript 寫就直接寫。
+
+======================================================================
+10. Node.js
+======================================================================
+
+已驗證：
+
+    ctx.require(...)
+    Node process
+    require("os")
+
+範例：
+
+const os = ctx.require('os');
+ctx.log(os.platform());
+
+如果需要 module：
+
+const crypto = ctx.require('crypto');
+const fs = ctx.require('fs');
+const path = ctx.require('path');
+
+但 RoboPath 已直接提供：
+
+    ctx.fs
+    ctx.path
+
+所以 filesystem / path 優先使用 ctx 版本。
+
+======================================================================
+11. Filesystem
+======================================================================
+
+已實測：
+
+    寫入
+    讀取
+    刪除
+
+主要：
+
+    ctx.fs
+    ctx.path
+    ctx.paths
+
+範例：
+
+const file = ctx.path.join(ctx.paths.plugin, 'settings.json');
+
+ctx.fs.writeFileSync(
+    file,
+    JSON.stringify({ enabled: true }, null, 2),
+    'utf8'
+);
+
+const data = JSON.parse(
+    ctx.fs.readFileSync(file, 'utf8')
+);
+
+----------------------------------------------------------------------
+11.1 插件自己的資料
+----------------------------------------------------------------------
+
+優先存在：
+
+    ctx.paths.plugin
+
+不要亂寫 RoboPath 安裝目錄。
+
+例如：
+
+const settingsPath = ctx.path.join(
+    ctx.paths.plugin,
+    'settings.json'
+);
+
+----------------------------------------------------------------------
+11.2 永遠使用 path.join
+----------------------------------------------------------------------
+
+不要硬寫：
+
+    C:\...
+    /home/...
+    plugins\...
+
+因為 RoboPath 可能運行於不同目錄或平台。
+
+使用：
+
+    ctx.path.join(...)
+
+======================================================================
+12. Electron API
+======================================================================
+
+已驗證：
+
+    ctx.electron
+
+自我測試中可見包含：
+
+    nativeImage
+    shell
+    clipboard
+    contextBridge
+    crashReporter
+    ipcRenderer
+    webFrame
+    webUtils
+
+並已確認：
+
+    ctx.electron.ipcRenderer
+
+存在。
+
+----------------------------------------------------------------------
+12.1 shell
+----------------------------------------------------------------------
+
+例如：
+
+ctx.electron?.shell?.openPath?.(somePath);
+
+使用 optional chaining。
+
+----------------------------------------------------------------------
+12.2 clipboard
+----------------------------------------------------------------------
+
+若需要：
+
+const clip = ctx.electron?.clipboard;
+if (clip) {
+    clip.writeText('Hello');
+}
+
+----------------------------------------------------------------------
+12.3 ipcRenderer
+----------------------------------------------------------------------
+
+可以存取，但 AI 不應猜測 RoboPath IPC channel 名稱。
+
+除非：
+
+    - 使用者提供 RoboPath IPC 定義
+    - 或程式中已確認 channel
+
+禁止亂發：
+
+    ipcRenderer.send('delete-all-projects')
+    ipcRenderer.send('unknown-channel')
+
+======================================================================
+13. EventBus
+======================================================================
+
+已驗證：
+
+    ctx.events.on
+    ctx.events.emit
+    off()
+
+範例：
+
+const off = ctx.events.on('myplugin:event', value => {
+    ctx.log('received', value);
+});
+
+ctx.events.emit('myplugin:event', 123);
+
+關閉：
+
+off();
+
+推薦事件名稱：
+
+    pluginId:eventName
+
+例如：
+
+    qaq.routehelper:routeChanged
+    my.plugin:ready
+
+避免：
+
+    update
+    click
+    change
+
+太容易衝突。
+
+======================================================================
+14. Service Registry
+======================================================================
+
+已驗證：
+
+    ctx.services.register
+    ctx.services.has
+    ctx.services.get
+
+用途：
+
+讓插件互相提供 API。
+
+範例：
+
+const service = {
+    hello() {
+        return 'world';
+    }
+};
+
+ctx.services.register(
+    'qaq.routehelper',
+    service
+);
+
+其他插件：
+
+if (ctx.services.has('qaq.routehelper')) {
+    const routeHelper = ctx.services.get('qaq.routehelper');
+    routeHelper.hello();
+}
+
+Service 名稱建議等於 plugin id。
+
+======================================================================
+15. Hook / Replace / Patch
+======================================================================
+
+目前已實測：
+
+    ctx.patch_method
+    ctx.hook_global
+    ctx.replace_global
+
+這是 Full Access 插件最強的功能之一。
+
+但也是最容易把 RoboPath 弄壞的地方。
+
+======================================================================
+15.1 patch_method
+======================================================================
+
+用途：
+
+包住 object method，而不是直接永久覆寫。
+
+測試型態：
+
+const obj = {
+    f(n) {
+        return n + 1;
+    }
+};
+
+ctx.patch_method(
+    obj,
+    'f',
+    (original, n) => {
+        return original(n) * 2;
+    }
+);
+
+----------------------------------------------------------------------
+15.2 hook_global
+----------------------------------------------------------------------
+
+用來 Hook window global function。
+
+測試型態：
+
+ctx.window.__test = n => n + 1;
+
+const old = ctx.hook_global(
+    '__test',
+    (original, n) => original(n) * 3
+);
+
+----------------------------------------------------------------------
+15.3 replace_global
+----------------------------------------------------------------------
+
+用來直接替換 global。
+
+測試型態：
+
+const old = ctx.replace_global(
+    '__value',
+    'new'
+);
+
+----------------------------------------------------------------------
+15.4 Hook 必須可恢復
+----------------------------------------------------------------------
+
+AI 做正式插件時必須思考：
+
+    插件停用後怎麼還原？
+
+如果 API 回傳原 function / old value，
+要保存起來。
+
+例如：
+
+let oldFunction = null;
+
+exports.core_load = async function(ctx) {
+    oldFunction = ctx.hook_global(...);
+};
+
+exports.on_unload = async function(ctx) {
+    if (oldFunction) {
+        ctx.window.someFunction = oldFunction;
+    }
+};
+
+或者使用 ctx.on_cleanup。
+
+======================================================================
+16. ctx.on_cleanup
+======================================================================
+
+已驗證存在。
+
+強烈建議所有插件使用。
+
+概念：
+
+ctx.on_cleanup(() => {
+    // 移除插件造成的東西
+});
+
+例如：
+
+const button = ctx.document.createElement('button');
+ctx.document.body.appendChild(button);
+
+ctx.on_cleanup(() => {
+    button.remove();
+});
+
+對 timer：
+
+const timer = setInterval(() => {
+    ...
+}, 1000);
+
+ctx.on_cleanup(() => {
+    clearInterval(timer);
+});
+
+對事件：
+
+const off = ctx.events.on(...);
+
+ctx.on_cleanup(() => {
+    off();
+});
+
+AI 原則：
+
+    任何新增的：
+        - DOM
+        - timer
+        - listener
+        - temporary file
+        - Hook
+        - service
+
+    都應該考慮 cleanup。
+
+======================================================================
+17. IDE 核心
+======================================================================
+
+自我測試已確認：
+
+    ctx.IDE
+
+存在。
+
+測試時可見 key：
+
+    state
+    newTab
+    open
+    save
+    switchTo
+    setMode
+    copy
+    paste
+    settings
+
+注意：
+
+這些 key 是目前測試時看到的實際結果，
+未來 RoboPath 可能新增或修改。
+
+不要假設所有 function 參數。
+
+如果未提供某個 function 的參數規格，
+AI 應：
+
+    - 先讀 RoboPath 程式
+    - 或要求使用者提供相關程式
+    - 不要直接亂猜
+
+======================================================================
+18. ctx.state
+======================================================================
+
+已驗證：
+
+    ctx.state
+
+並可以取得：
+
+    ctx.state.mode
+
+測試時：
+
+    blocks
+    cpp
+
+例如：
+
+if (ctx.state?.mode === 'blocks') {
+    ...
+}
+
+不要直接修改 state 內部欄位來切模式。
+
+優先用：
+
+    ctx.modes.set(...)
+
+======================================================================
+19. ctx.active_project()
+======================================================================
+
+已驗證：
+
+    ctx.active_project()
+
+可以取得目前 Project。
+
+例如：
+
+const project = ctx.active_project?.();
+
+if (project) {
+    ctx.log('Current project', project);
+}
+
+自我測試中曾取得：
+
+    Project.mbr4
+
+但是 AI 不應假設 project object 永遠只有 name/path。
+
+操作未知欄位前先檢查。
+
+======================================================================
+20. 模式切換：ctx.modes
+======================================================================
+
+已驗證：
+
+    ctx.modes.set('blocks')
+    ctx.modes.set('cpp')
+    ctx.modes.set('planner')
+
+這是插件控制 RoboPath 三個主要工作模式的標準方式。
+
+例如：
+
+ctx.modes.set('blocks');
+
+ctx.modes.set('cpp');
+
+ctx.modes.set('planner');
+
+不要用：
+
+    document.body.className = ...
+    state.mode = ...
+
+直接硬改 UI / state。
+
+----------------------------------------------------------------------
+20.1 插件暫時切模式時必須還原
+----------------------------------------------------------------------
+
+如果插件只是為了做操作而切換模式：
+
+const initialMode = ctx.state?.mode || 'blocks';
+const wasPlanner =
+    ctx.document.body.classList.contains('mbx-mode-planner');
+
+try {
+    ctx.modes.set('cpp');
+    // ...
+} finally {
+    if (wasPlanner) {
+        ctx.modes.set('planner');
+    } else {
+        ctx.modes.set(
+            initialMode === 'cpp' ? 'cpp' : 'blocks'
+        );
+    }
+}
+
+不要讓使用者執行插件後莫名被留在別的模式。
+
+======================================================================
+21. Blockly
+======================================================================
+
+目前已驗證：
+
+    ctx.Blockly
+    ctx.workspace
+    workspace.getAllBlocks(...)
+    ctx.insert_route_xml(...)
+
+所以插件可以真正修改積木。
+
+======================================================================
+21.1 取得全部積木
+======================================================================
+
+const blocks = ctx.workspace?.getAllBlocks(false) || [];
+
+for (const block of blocks) {
+    ctx.log(block.type, block.id);
+}
+
+======================================================================
+21.2 插入積木 XML
+======================================================================
+
+已實測成功：
+
+    ctx.insert_route_xml(xml, 300, 300)
+
+範例：
+
+const xml = `
+<xml xmlns="http://www.w3.org/1999/xhtml">
+    <block type="pins" x="60" y="60"></block>
+</xml>
+`;
+
+ctx.insert_route_xml(
+    xml,
+    300,
+    300
+);
+
+重要：
+
+積木 type 必須是 RoboPath 已註冊的 Blockly block type。
+
+AI 不可以憑空創造：
+
+    type="robot_magic_move"
+
+除非插件自己先註冊這個 block。
+
+======================================================================
+21.3 查詢可用 Blockly types
+======================================================================
+
+可以：
+
+const types = Object.keys(
+    ctx.Blockly?.Blocks || {}
+);
+
+AI 若不知道 block type，
+應優先動態查詢，而不是猜。
+
+======================================================================
+21.4 刪除積木
+======================================================================
+
+Blockly block 可：
+
+block.dispose(false);
+
+在大量操作前最好記錄原 workspace 狀態。
+
+不要插件一啟動就刪使用者積木。
+
+======================================================================
+22. C++ 模式
+======================================================================
+
+已驗證：
+
+    ctx.modes.set('cpp')
+    ctx.state.mode === 'cpp'
+
+並且 C++ 編輯區 DOM 可以存取。
+
+測試使用候選：
+
+    textarea
+    .ace_editor
+    .CodeMirror
+    [contenteditable="true"]
+
+但是：
+
+【非常重要】
+
+AI 不應假設 RoboPath 一定使用 Ace 或 CodeMirror。
+
+目前測試只能證明：
+    C++ 編輯器區域可以被插件接觸。
+
+若要「修改目前 C++ 文字」：
+
+    1. 優先查看 ctx.IDE 是否已有正式 API
+    2. 再查看實際 editor instance
+    3. 最後才用 DOM
+
+不要只做：
+
+document.querySelector('textarea').value = ...
+
+因為可能不會同步 IDE model。
+
+======================================================================
+23. Robot Planner
+======================================================================
+
+已驗證：
+
+    ctx.modes.set('planner')
+    ctx.planner.frame
+    ctx.planner.window
+    ctx.planner.send
+
+測試時 iframe id：
+
+    mbx-robot-planner-frame
+
+但是 AI 應優先使用：
+
+    ctx.planner.frame
+
+而不是硬編 id。
+
+----------------------------------------------------------------------
+23.1 frame
+----------------------------------------------------------------------
+
+if (ctx.planner?.frame) {
+    ...
+}
+
+----------------------------------------------------------------------
+23.2 contentWindow
+----------------------------------------------------------------------
+
+if (ctx.planner?.window) {
+    ...
+}
+
+代表插件可接觸 Planner iframe window。
+
+----------------------------------------------------------------------
+23.3 send
+----------------------------------------------------------------------
+
+已確認：
+
+    typeof ctx.planner.send === 'function'
+
+但是訊息格式未在目前自我測試中定義。
+
+所以 AI 不應亂猜：
+
+ctx.planner.send({
+    command: 'destroyEverything'
+});
+
+如果要與 Planner 通訊：
+
+    必須先讀 Planner message protocol
+    或使用者提供現有程式碼。
+
+======================================================================
+24. Run / Upload / Compile
+======================================================================
+
+自我測試確認插件可以看見 Run / Upload 類核心。
+
+測試時找到過：
+
+    ontransitionrun
+    COMPILED
+
+但是：
+
+目前測試是「核心可見性」，
+不是完整 API specification。
+
+所以 AI 不應因為看到名稱就猜：
+
+    ctx.IDE.upload()
+    ctx.run()
+    ctx.compile()
+
+除非實際程式存在。
+
+如果使用者要求插件：
+
+    - 編譯
+    - 上傳 Arduino
+    - Run
+    - Flash
+
+AI 應先：
+    1. 搜尋 RoboPath 原始碼中的實際 handler
+    2. 確認參數
+    3. 再 Hook / 呼叫
+
+======================================================================
+25. Serial / Device
+======================================================================
+
+Full Access + Electron 已確認可以接觸相關核心環境。
+
+但是自我測試沒有真的連裝置。
+
+因此：
+
+    「可存取」≠「已定義正式 Serial API」
+
+如果插件需要：
+
+    - COM Port
+    - Serial
+    - Device connect
+    - Arduino board
+
+AI 必須先讀 RoboPath 實際裝置程式碼。
+
+不要猜 API。
+
+======================================================================
+26. 插件 UI 設計原則
+======================================================================
+
+推薦：
+
+    - 不阻擋 RoboPath 主要操作
+    - 面板可關閉
+    - z-index 足夠
+    - 支援目前主題
+    - 不改 RoboPath 全域 font
+    - 不攔截全部 keyboard
+    - 不讓 draggable panel 跑出螢幕
+    - 不建立多個重複面板
+
+建立 UI 前：
+
+const old = ctx.document.getElementById(
+    'my-plugin-panel'
+);
+
+if (old) {
+    return old;
+}
+
+======================================================================
+27. UI 範例
+======================================================================
+
+function createPanel(ctx) {
+    const old = ctx.document.getElementById(
+        'qaq-example-panel'
+    );
+
+    if (old) return old;
+
+    const panel =
+        ctx.document.createElement('div');
+
+    panel.id = 'qaq-example-panel';
+
+    panel.innerHTML = `
+        <div class="qaq-head">
+            <b>Example Plugin</b>
+            <button data-close>×</button>
+        </div>
+        <div class="qaq-body">
+            Hello RoboPath
+        </div>
+    `;
+
+    ctx.document.body.appendChild(panel);
+
+    panel.querySelector(
+        '[data-close]'
+    ).onclick = () => panel.remove();
+
+    ctx.on_cleanup(() => {
+        panel.remove();
+    });
+
+    return panel;
+}
+
+======================================================================
+28. 非同步與等待
+======================================================================
+
+模式切換 / iframe / UI 可能不是同步完成。
+
+可以：
+
+const sleep = ms =>
+    new Promise(resolve => setTimeout(resolve, ms));
+
+ctx.modes.set('planner');
+await sleep(300);
+
+但是不要：
+
+    setTimeout(..., 10000)
+
+到處亂等。
+
+更好的方式是：
+    - 檢查條件
+    - observer
+    - event
+    - timeout fallback
+
+======================================================================
+29. 錯誤處理
+======================================================================
+
+插件不能因為一個 DOM 找不到就把 RoboPath 搞崩。
+
+推薦：
+
+try {
+    // plugin code
+} catch (error) {
+    ctx.log(
+        'Plugin error:',
+        error?.stack || error
+    );
+}
+
+對非必要功能：
+
+try {
+    ...
+} catch (_) {
+    // optional feature
+}
+
+但是不要全部：
+
+catch (_) {}
+
+因為這會讓 debug 非常痛苦。
+
+至少在開發版：
+
+catch (error) {
+    ctx.log(error);
+}
+
+======================================================================
+30. Logging
+======================================================================
+
+推薦使用：
+
+    ctx.log(...)
+
+例如：
+
+ctx.log(
+    '[MyPlugin]',
+    'loaded'
+);
+
+不要一直：
+
+console.log(...)
+
+雖然 Full Access 可能可以，
+但是 ctx.log 更符合插件系統。
+
+======================================================================
+31. 插件設定
+======================================================================
+
+目前沒有在測試規格中證實一個統一的 Plugin Settings API。
+
+因此最安全做法：
+
+    插件自己的 JSON
+
+例如：
+
+const settingsPath =
+    ctx.path.join(
+        ctx.paths.plugin,
+        'settings.json'
+    );
+
+function loadSettings(ctx) {
+    try {
+        return JSON.parse(
+            ctx.fs.readFileSync(
+                settingsPath,
+                'utf8'
+            )
+        );
+    } catch (_) {
+        return {
+            enabled: true
+        };
+    }
+}
+
+function saveSettings(ctx, data) {
+    ctx.fs.writeFileSync(
+        settingsPath,
+        JSON.stringify(
+            data,
+            null,
+            2
+        ),
+        'utf8'
+    );
+}
+
+不要把使用者設定寫進 mod.json。
+
+mod.json 是 manifest。
+
+======================================================================
+32. 插件不應做的事情
+======================================================================
+
+除非使用者明確要求，插件不應：
+
+    - 刪除使用者 Project
+    - 清空 workspace
+    - 自動上傳硬體
+    - 自動連 COM Port
+    - 未提示就永久修改 RoboPath 核心檔
+    - 修改其他插件檔案
+    - 偷偷下載 executable
+    - 關閉 Safe Mode
+    - 阻止插件管理器
+    - 隱藏自己
+    - 禁止使用者停用
+    - 無限 loop
+    - 高頻 disk write
+    - 每 frame 寫設定
+    - 無限制建立 DOM
+    - monkey-patch 所有 function
+    - 永久污染 window
+
+======================================================================
+33. Safe Mode / 安全模式原則
+======================================================================
+
+RoboPath 的插件設計應保留 Safe Mode。
+
+插件作者 / AI 必須遵守：
+
+    - 不得嘗試繞過 Safe Mode
+    - 不得在 Safe Mode 被跳過時重新自我載入
+    - 不得修改 Safe Mode 判斷
+    - 不得阻止使用者停用插件
+    - 插件錯誤必須可以被隔離
+
+Full Access 是「能力」，
+不是「可以破壞恢復機制」。
+
+AI 做核心型插件時，
+尤其要確保：
+
+    on_cleanup
+    shutdown
+    on_unload
+
+正常。
+
+======================================================================
+34. 插件之間不要互踩
+======================================================================
+
+插件 ID：
+
+    qaq.pluginA
+    qaq.pluginB
+
+DOM：
+
+    qaq-pluginA-panel
+
+Event：
+
+    qaq.pluginA:changed
+
+Service：
+
+    qaq.pluginA
+
+Storage：
+
+    ctx.paths.plugin/settings.json
+
+Global：
+
+若真的要寫 window：
+
+    window.__qaq_pluginA_xxx
+
+不要：
+
+    window.data
+    window.settings
+    window.plugin
+    window.state2
+
+======================================================================
+35. 性能規則
+======================================================================
+
+禁止：
+
+setInterval(() => {
+    scanEntireDOM();
+}, 1);
+
+推薦：
+
+    - event driven
+    - MutationObserver
+    - 100~500ms 以上合理 polling
+    - cache selector
+    - debounce
+    - throttle
+
+對 Blockly：
+
+不要每 10ms：
+
+    workspace.getAllBlocks()
+
+如果只是監控變更，
+應優先使用 Blockly change listener
+（如果在目前版本可取得）。
+
+======================================================================
+36. 插件 ZIP 打包規範
+======================================================================
+
+推薦：
+
+    MyPlugin.zip
+    ├─ mod.json
+    ├─ main.js
+    ├─ README.txt
+    └─ assets/
+
+不要：
+
+    MyPlugin.zip
+    └─ MyPlugin-v1.0/
+        └─ release/
+            └─ plugin/
+                ├─ mod.json
+                └─ main.js
+
+除非 RoboPath Installer 已明確支援搜尋多層。
+
+最安全：
+
+    mod.json 在 ZIP 根目錄。
+
+======================================================================
+37. 安裝流程
+======================================================================
+
+目前插件測試套件的標準使用流程：
+
+    1. Robot Planner
+    2. 插件
+    3. 安裝插件 ZIP
+    4. 選擇 ZIP
+    5. 開啟插件
+    6. 儲存並套用
+    7. RoboPath 重啟
+    8. 插件載入
+
+AI 做 README 時應清楚寫安裝流程。
+
+======================================================================
+38. 插件相容性
+======================================================================
+
+每個插件 README 建議寫：
+
+    Requires:
+        RoboPath Mod Loader 2.0
+
+如果是舊版插件轉換：
+
+不要只把：
+
+    main.py → main.js
+
+改副檔名。
+
+必須重新對應：
+
+    Python lifecycle
+        →
+    JS lifecycle
+
+    Python ctx
+        →
+    RoboPath Mod Loader 2.0 ctx
+
+    Python UI injection
+        →
+    DOM / inject_css
+
+    Python filesystem
+        →
+    ctx.fs / ctx.path
+
+    Python core hooks
+        →
+    hook_global / replace_global / patch_method
+
+======================================================================
+39. 舊插件轉新版的 AI 流程
+======================================================================
+
+如果使用者提供舊插件：
+
+第一步：
+    讀 mod.json
+
+第二步：
+    讀 main.py
+
+第三步：
+    列出舊插件功能
+
+例如：
+
+    - 新增 UI
+    - 修改 Planner
+    - 新增路線
+    - 改 Blockly
+    - 儲存設定
+    - Hook Run
+
+第四步：
+    不逐行翻譯 Python。
+
+第五步：
+    用 Mod Loader 2.0 API
+    「重新實作相同行為」。
+
+第六步：
+    產生：
+        mod.json
+        main.js
+        README.txt
+
+第七步：
+    加 cleanup。
+
+第八步：
+    ZIP 打包。
+
+======================================================================
+40. AI 在開始寫插件前必須先判斷
+======================================================================
+
+AI 必須先回答自己：
+
+    1. 插件目標是什麼？
+    2. 作用在哪個模式？
+       - Blocks
+       - C++
+       - Robot Planner
+       - 全域
+    3. 是否需要 UI？
+    4. 是否需要 filesystem？
+    5. 是否需要 Electron？
+    6. 是否需要 Hook？
+    7. 是否修改 workspace？
+    8. 是否有 destructive action？
+    9. 插件停用後怎麼還原？
+    10. 是否需要 settings？
+    11. 是否需要 plugin-to-plugin API？
+    12. 是否需要兼容不同 UI 狀態？
+
+======================================================================
+41. AI 不確定 API 時的規則
+======================================================================
+
+這是最重要的規則之一。
+
+如果本文件沒有定義某個 API 的：
+
+    - function 名稱
+    - 參數
+    - return
+    - event payload
+
+AI 不准自己捏造。
+
+例如使用者說：
+
+    「幫我做一個上傳 Arduino 插件」
+
+本文件只證明插件能看見 Run / Upload 核心，
+但沒有完整 upload API。
+
+AI 應：
+
+    - 檢查 RoboPath 程式碼
+    - 搜尋 upload / compile / run handler
+    - 再寫插件
+
+不是：
+
+    ctx.uploadArduino(code)
+
+因為此 API 在本規範沒有證實。
+
+======================================================================
+42. 完整標準插件模板
+======================================================================
+
+mod.json：
+
+{
+  "id": "example.robopathplugin",
+  "name": "Example RoboPath Plugin",
+  "version": "1.0.0",
+  "author": "Example",
+  "description": "RoboPath Mod Loader 2.0 example.",
+  "entry": "main.js",
+  "enabled_by_default": false,
+  "permissions": [
+    "full_access",
+    "filesystem",
+    "node",
+    "electron",
+    "dom",
+    "css",
+    "javascript",
+    "blockly",
+    "cpp",
+    "robot_planner",
+    "modes",
+    "events",
+    "services",
+    "hooks",
+    "project",
+    "core"
+  ]
+}
+
+main.js：
+
+'use strict';
+
+let panel = null;
+let ctxRef = null;
+
+function createPanel(ctx) {
+    const existing =
+        ctx.document.getElementById(
+            'example-robopath-plugin'
+        );
+
+    if (existing) {
+        return existing;
+    }
+
+    const el =
+        ctx.document.createElement('div');
+
+    el.id = 'example-robopath-plugin';
+
+    el.innerHTML = `
+        <div class="example-head">
+            <b>Example Plugin</b>
+            <button data-close>×</button>
+        </div>
+        <div class="example-body">
+            <button data-blocks>
+                Blocks
+            </button>
+
+            <button data-cpp>
+                C++
+            </button>
+
+            <button data-planner>
+                Planner
+            </button>
+        </div>
+    `;
+
+    ctx.document.body.appendChild(el);
+
+    el.querySelector(
+        '[data-close]'
+    ).onclick = () => {
+        el.style.display = 'none';
+    };
+
+    el.querySelector(
+        '[data-blocks]'
+    ).onclick = () => {
+        ctx.modes.set('blocks');
+    };
+
+    el.querySelector(
+        '[data-cpp]'
+    ).onclick = () => {
+        ctx.modes.set('cpp');
+    };
+
+    el.querySelector(
+        '[data-planner]'
+    ).onclick = () => {
+        ctx.modes.set('planner');
+    };
+
+    ctx.on_cleanup(() => {
+        try {
+            el.remove();
+        } catch (_) {}
+    });
+
+    return el;
+}
+
+exports.pre_load = async function(ctx) {
+    ctxRef = ctx;
+    ctx.log(
+        '[Example]',
+        'pre_load'
+    );
+};
+
+exports.core_load = async function(ctx) {
+    ctxRef = ctx;
+
+    ctx.events.emit(
+        'example.robopathplugin:coreLoaded',
+        true
+    );
+};
+
+exports.ui_load = async function(ctx) {
+    ctxRef = ctx;
+
+    ctx.inject_css(`
+        #example-robopath-plugin {
+            position: fixed;
+            right: 20px;
+            top: 100px;
+            z-index: 2147483000;
+            width: 260px;
+            padding: 12px;
+            border-radius: 12px;
+            background: #18212b;
+            color: white;
+            box-shadow:
+                0 10px 30px #0006;
+        }
+
+        #example-robopath-plugin button {
+            cursor: pointer;
+        }
+    `, 'example');
+};
+
+exports.app_ready = async function(ctx) {
+    ctxRef = ctx;
+
+    panel = createPanel(ctx);
+
+    ctx.services.register(
+        'example.robopathplugin',
+        {
+            show() {
+                if (panel) {
+                    panel.style.display = '';
+                }
+            },
+
+            hide() {
+                if (panel) {
+                    panel.style.display = 'none';
+                }
+            },
+
+            getMode() {
+                return ctx.state?.mode;
+            }
+        }
+    );
+
+    ctx.log(
+        '[Example]',
+        'ready'
+    );
+};
+
+exports.shutdown = async function(ctx) {
+    ctx.log(
+        '[Example]',
+        'shutdown'
+    );
+};
+
+exports.on_unload = async function(ctx) {
+    ctx.log(
+        '[Example]',
+        'on_unload'
+    );
+};
+
+======================================================================
+43. Blockly 插件模板
+======================================================================
+
+'use strict';
+
+exports.app_ready = async function(ctx) {
+
+    function listBlocks() {
+        const workspace =
+            ctx.workspace;
+
+        if (!workspace) {
+            ctx.log(
+                '[Plugin]',
+                'workspace unavailable'
+            );
+            return [];
+        }
+
+        return workspace.getAllBlocks(
+            false
+        );
+    }
+
+    function insertExampleBlock() {
+        if (
+            !ctx.Blockly ||
+            !ctx.workspace ||
+            typeof ctx.insert_route_xml
+                !== 'function'
+        ) {
+            return false;
+        }
+
+        const types =
+            Object.keys(
+                ctx.Blockly.Blocks || {}
+            );
+
+        if (!types.length) {
+            return false;
+        }
+
+        const type = types[0];
+
+        const xml = `
+            <xml
+             xmlns="http://www.w3.org/1999/xhtml">
+                <block
+                 type="${type}"
+                 x="60"
+                 y="60">
+                </block>
+            </xml>
+        `;
+
+        return !!ctx.insert_route_xml(
+            xml,
+            300,
+            300
+        );
+    }
+
+    ctx.services.register(
+        'example.blockly',
+        {
+            listBlocks,
+            insertExampleBlock
+        }
+    );
+};
+
+======================================================================
+44. Planner 插件模板
+======================================================================
+
+'use strict';
+
+exports.app_ready = async function(ctx) {
+
+    async function openPlanner() {
+        ctx.modes.set('planner');
+
+        await new Promise(
+            resolve =>
+                setTimeout(
+                    resolve,
+                    300
+                )
+        );
+
+        if (!ctx.planner?.frame) {
+            throw new Error(
+                'Planner iframe unavailable'
+            );
+        }
+
+        return ctx.planner.frame;
+    }
+
+    ctx.services.register(
+        'example.planner',
+        {
+            openPlanner
+        }
+    );
+};
+
+注意：
+
+不要在不知道 Planner protocol 時
+亂使用 ctx.planner.send payload。
+
+======================================================================
+45. Filesystem 插件模板
+======================================================================
+
+'use strict';
+
+exports.app_ready = async function(ctx) {
+
+    const file =
+        ctx.path.join(
+            ctx.paths.plugin,
+            'data.json'
+        );
+
+    function load() {
+        try {
+            return JSON.parse(
+                ctx.fs.readFileSync(
+                    file,
+                    'utf8'
+                )
+            );
+        } catch (_) {
+            return {};
+        }
+    }
+
+    function save(data) {
+        ctx.fs.writeFileSync(
+            file,
+            JSON.stringify(
+                data,
+                null,
+                2
+            ),
+            'utf8'
+        );
+    }
+
+    ctx.services.register(
+        'example.storage',
+        {
+            load,
+            save
+        }
+    );
+};
+
+======================================================================
+46. 開發時自我測試 Checklist
+======================================================================
+
+AI 完成插件後必須檢查：
+
+[ ] ZIP 根目錄有 mod.json
+[ ] ZIP 根目錄有 main.js
+[ ] mod.json 是合法 JSON
+[ ] entry 是 main.js
+[ ] plugin id 唯一
+[ ] version 正常
+[ ] permissions 有需要的項目
+[ ] main.js 使用 CommonJS exports
+[ ] 沒有 ES import/export 問題
+[ ] app_ready 不會因 UI 尚未存在而 crash
+[ ] DOM selector 有 null check
+[ ] filesystem 使用 ctx.path.join
+[ ] 資料寫在 ctx.paths.plugin
+[ ] timer 有 cleanup
+[ ] EventBus listener 有 cleanup
+[ ] DOM 有 cleanup
+[ ] Hook 有還原
+[ ] 不會啟動後自動刪使用者資料
+[ ] 不會自動連硬體
+[ ] 模式切換會還原
+[ ] 不假設未知 Run/Serial API
+[ ] Planner send payload 有依據
+[ ] Blockly type 有依據
+[ ] 錯誤會 log
+[ ] 插件停用不會留下殘留 UI
+[ ] 插件重啟不會建立兩份 UI
+[ ] 不會繞過 Safe Mode
+[ ] README 有安裝方式
+[ ] ZIP 沒有多餘雙層資料夾
+
+======================================================================
+47. AI 最終輸出規範
+======================================================================
+
+當使用者說：
+
+    「幫我做 RoboPath 插件」
+
+AI 最佳輸出應為：
+
+    MyPlugin.zip
+
+裡面至少：
+
+    mod.json
+    main.js
+    README.txt
+
+並向使用者說明：
+
+    - 插件名稱
+    - 功能
+    - 權限
+    - 安裝位置
+    - 如何啟用
+    - 是否需要重啟
+    - 是否有破壞性操作
+    - 是否會修改 project
+    - 是否會存設定
+
+如果使用者只是問「你覺得呢」，
+先討論設計，不要直接產生插件。
+
+======================================================================
+48. AI 對 RoboPath 插件的最高優先規則
+======================================================================
+
+RULE 1
+    RoboPath Mod Loader 2.0 新插件使用：
+        mod.json + main.js
+
+RULE 2
+    不要用舊 main.py 寫法，
+    除非任務明確是 compatibility。
+
+RULE 3
+    main.js 使用 CommonJS exports。
+
+RULE 4
+    優先使用 ctx API。
+
+RULE 5
+    本文件未定義的 API 不准猜。
+
+RULE 6
+    需要未知 RoboPath 核心功能時，
+    先讀 RoboPath 原始碼。
+
+RULE 7
+    Full Access 可以很強，
+    但插件必須能被停用與清理。
+
+RULE 8
+    所有持續性資源都要 cleanup。
+
+RULE 9
+    不得繞過 Safe Mode。
+
+RULE 10
+    不要破壞使用者 Project / Blockly / Hardware。
+
+RULE 11
+    Planner / Run / Serial 的未知 protocol
+    必須先確認再呼叫。
+
+RULE 12
+    插件 UI 不得污染 RoboPath 全域 CSS。
+
+RULE 13
+    ZIP 根目錄優先直接放 mod.json/main.js。
+
+RULE 14
+    舊插件轉換不是逐行翻譯，
+    而是用 Loader 2.0 API 重新實作。
+
+RULE 15
+    若使用者提供現有插件，
+    必須先完整分析其功能，
+    再轉換。
+
+======================================================================
+49. 已實機驗證能力摘要
+======================================================================
+
+以下不是理論，而是目前 RoboPath Full Access Self-Test
+實際通過的能力：
+
+    ✓ pre_load
+    ✓ core_load
+    ✓ ui_load
+    ✓ app_ready
+
+    ✓ full_access === window
+    ✓ document / DOM write
+    ✓ inject_css
+    ✓ run_js / eval
+    ✓ inject_js
+
+    ✓ fs write/read/delete
+    ✓ path API
+    ✓ require("os")
+    ✓ Node process
+
+    ✓ Electron API
+    ✓ ipcRenderer
+
+    ✓ EventBus
+    ✓ Service Registry
+
+    ✓ patch_method
+    ✓ hook_global
+    ✓ replace_global
+
+    ✓ IDE
+    ✓ state
+    ✓ active_project()
+
+    ✓ Blockly
+    ✓ workspace
+    ✓ getAllBlocks
+    ✓ insert_route_xml
+    ✓ 插入測試 block
+    ✓ dispose block
+
+    ✓ modes.set('blocks')
+    ✓ modes.set('cpp')
+    ✓ modes.set('planner')
+
+    ✓ C++ editor DOM access
+
+    ✓ Planner iframe
+    ✓ Planner contentWindow
+    ✓ Planner send API 存在
+
+    ✓ Run / Upload core visibility
+    ✓ Serial / Device core visibility
+
+    ✓ on_cleanup
+
+自我測試結果：
+    38 PASS
+    0 FAIL
+
+======================================================================
+50. 給 AI 的一句話版本
+======================================================================
+
+你正在為「RoboPath Mod Loader 2.0」開發插件。
+
+不要使用舊版 Python main.py API。
+建立 mod.json + main.js。
+main.js 使用 CommonJS exports 的生命週期：
+pre_load / core_load / ui_load / app_ready / shutdown / on_unload。
+
+所有 RoboPath 功能優先透過 ctx。
+已驗證 ctx 能存取 Full Access、DOM、CSS/JS 注入、Node、Filesystem、
+Electron、EventBus、Service Registry、Hooks、IDE、Project、Blockly、
+C++、Robot Planner 與模式切換。
+
+如果某個核心 API 的名稱或參數不在本文件，
+不得自行猜測；先分析 RoboPath 原始程式碼。
+
+插件必須可停用、可清理、不得繞過 Safe Mode，
+不得在未要求時破壞 Project、積木或硬體。
+
+======================================================================
+END OF SPECIFICATION
+======================================================================
